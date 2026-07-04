@@ -364,9 +364,9 @@ async function runSuccessCase() {
     clickButton('扫描已启用平台并继续');
     await waitFor('scan_run called before canonical step', () => rendered.calls.scanRun === 1);
     expectText('scan progress', '正在扫描');
-    expectNoText('canonical gated until scan resolves', '选定主源平台');
+    expectNoText('canonical gated until scan resolves', '新技能默认装在哪？');
     rendered.scanGate.resolve(scanResult);
-    await waitFor('canonical after scan resolve', () => text().includes('选定主源平台'));
+    await waitFor('canonical after scan resolve', () => text().includes('新技能默认装在哪？'));
     expectText('scan summary', '首次扫描完成：已索引 4 个技能。');
     expectText('canonical counts from scanned stats', '2 个技能');
     clickButton('下一步');

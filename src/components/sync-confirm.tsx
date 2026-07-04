@@ -77,6 +77,7 @@ export function SyncConfirm({
       i.action === 'symlink_create' ||
       i.action === 'symlink_replace' ||
       i.action === 'copy_to_canonical' ||
+      i.action === 'copy_real' ||
       i.action === 'disable' ||
       i.action === 'enable',
   );
@@ -89,7 +90,11 @@ export function SyncConfirm({
   const replaceCount = plan.items.filter((i) => i.action === 'symlink_replace').length;
 
   const title =
-    plan.operation === 'promote_to_canonical'
+    plan.operation === 'place_real_on_platform'
+      ? t('syncConfirm.title.placeReal')
+      : plan.operation === 'copy_real_to_platform'
+      ? t('syncConfirm.title.copyReal')
+      : plan.operation === 'promote_to_canonical'
       ? t('syncConfirm.title.promote')
       : plan.operation === 'create_skill'
       ? t('syncConfirm.title.createSkill')
@@ -99,7 +104,11 @@ export function SyncConfirm({
       ? t('syncConfirm.title.enable')
       : t('syncConfirm.title.fromCanonical');
   const subtitle =
-    plan.operation === 'promote_to_canonical'
+    plan.operation === 'place_real_on_platform'
+      ? t('syncConfirm.subtitle.placeReal')
+      : plan.operation === 'copy_real_to_platform'
+      ? t('syncConfirm.subtitle.copyReal')
+      : plan.operation === 'promote_to_canonical'
       ? t('syncConfirm.subtitle.promoteFull', { platform: canonicalPlatform })
       : plan.operation === 'create_skill'
       ? t('syncConfirm.subtitle.createSkill', { platform: canonicalPlatform })
@@ -267,7 +276,8 @@ function ItemRow({ item }: { item: SyncPlanItem }) {
       </div>
       {(item.action === 'symlink_create' ||
         item.action === 'symlink_replace' ||
-        item.action === 'copy_to_canonical') && (
+        item.action === 'copy_to_canonical' ||
+        item.action === 'copy_real') && (
         <div className="mt-0.5 font-mono text-[10px] text-muted-foreground break-all pl-5">
           {item.targetPath} ← {item.sourceRealPath}
         </div>
@@ -293,6 +303,7 @@ function iconFor(item: SyncPlanItem) {
     case 'symlink_replace':
       return Replace;
     case 'copy_to_canonical':
+    case 'copy_real':
       return CopyIcon;
     case 'disable':
       return EyeOff;
@@ -316,6 +327,8 @@ function toneFor(item: SyncPlanItem): string {
       // Sky, not purple — purple is the AI signal (and the codex platform
       // badge right next to this row is purple too).
       return 'text-sky-600 dark:text-sky-400';
+    case 'copy_real':
+      return 'text-sky-600 dark:text-sky-400';
     case 'disable':
       return STATUS_TONE.muted;
     case 'enable':
@@ -336,6 +349,8 @@ function labelFor(item: SyncPlanItem, t: ReturnType<typeof useT>): string {
       return t('syncConfirm.action.backupSymlink');
     case 'copy_to_canonical':
       return t('syncConfirm.action.copyToCanonical');
+    case 'copy_real':
+      return t('syncConfirm.action.copyReal');
     case 'disable':
       return t('syncConfirm.action.disable');
     case 'enable':

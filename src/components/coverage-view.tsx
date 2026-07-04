@@ -391,15 +391,17 @@ export function CoverageView({ outerFilter, onToast, onSelectSkill, selectedSkil
     }
   }
 
-  async function handleMoveCellToCanonical(row: CoverageRow, platformId: string) {
+  async function handlePlaceRealOnCell(row: CoverageRow, platformId: string) {
     if (!matrix) return;
-    const sourceLocationId = promoteSourceLocationId(row, platformId, matrix);
+    const sourceLocationId = row.cells[platformId]?.locationId;
     setBusy(true);
     try {
-      const plan = await api.sync.planPromote([
-        sourceLocationId
-          ? { skillId: row.skillId, sourceLocationId }
-          : { skillId: row.skillId },
+      const plan = await api.sync.planPlaceRealOnPlatform([
+        {
+          skillId: row.skillId,
+          targetPlatformId: platformId,
+          ...(sourceLocationId ? { sourceLocationId } : {}),
+        },
       ]);
       await presentPlan(plan);
     } catch (err) {
@@ -669,7 +671,7 @@ export function CoverageView({ outerFilter, onToast, onSelectSkill, selectedSkil
             onResolveRow={setResolveRow}
             onOpenCellLocation={handleOpenCellLocation}
             onCopyCellPath={handleCopyCellPath}
-            onMoveCellToCanonical={handleMoveCellToCanonical}
+            onPlaceRealHere={handlePlaceRealOnCell}
             onSetCellAsCopy={handleSetCellAsCopy}
             onCopyReal={handleCopyRealToCell}
             onDisableCell={handleDisableCell}
@@ -716,7 +718,7 @@ function Table({
   onResolveRow,
   onOpenCellLocation,
   onCopyCellPath,
-  onMoveCellToCanonical,
+  onPlaceRealHere,
   onSetCellAsCopy,
   onCopyReal,
   onDisableCell,
@@ -736,7 +738,7 @@ function Table({
   onResolveRow: (r: CoverageRow) => void;
   onOpenCellLocation: (cell: CoverageCell) => void;
   onCopyCellPath: (cell: CoverageCell) => void;
-  onMoveCellToCanonical: (row: CoverageRow, platformId: string) => void;
+  onPlaceRealHere: (row: CoverageRow, platformId: string) => void;
   onSetCellAsCopy: (row: CoverageRow, platformId: string, forceReplace?: boolean) => void;
   onCopyReal: (row: CoverageRow, platformId: string) => void;
   onDisableCell: (row: CoverageRow, cell: CoverageCell) => void;
@@ -904,7 +906,7 @@ function Table({
                       onToggle={onToggleCell}
                       onOpenLocation={onOpenCellLocation}
                       onCopyPath={onCopyCellPath}
-                      onMoveToCanonical={onMoveCellToCanonical}
+                      onPlaceRealHere={onPlaceRealHere}
                       onSetAsCopy={onSetCellAsCopy}
                       onCopyReal={onCopyReal}
                       onDisable={onDisableCell}
@@ -1233,7 +1235,7 @@ function CellActionMenu({
   onToggle,
   onOpenLocation,
   onCopyPath,
-  onMoveToCanonical,
+  onPlaceRealHere,
   onSetAsCopy,
   onCopyReal,
   onDisable,
@@ -1248,7 +1250,7 @@ function CellActionMenu({
   onToggle: (row: CoverageRow, platformId: string) => void;
   onOpenLocation: (cell: CoverageCell) => void;
   onCopyPath: (cell: CoverageCell) => void;
-  onMoveToCanonical: (row: CoverageRow, platformId: string) => void;
+  onPlaceRealHere: (row: CoverageRow, platformId: string) => void;
   onSetAsCopy: (row: CoverageRow, platformId: string, forceReplace?: boolean) => void;
   onCopyReal: (row: CoverageRow, platformId: string) => void;
   onDisable: (row: CoverageRow, cell: CoverageCell) => void;
@@ -1267,7 +1269,7 @@ function CellActionMenu({
   );
   const canCopyReal = hasRealSourceElsewhere && state !== 'present';
   const label = describeCell(state, cell?.drift, isCanonical, t);
-  const canMoveToCanonical = Boolean(promoteSourceLocationId(row, platformId, matrix));
+  const canPlaceRealHere = hasLocation && state !== 'disabled';
   const canReplace =
     !isCanonical &&
     row.hasCanonicalSource &&
@@ -1281,7 +1283,7 @@ function CellActionMenu({
     state === 'present' &&
     cell?.drift !== 'stale';
   const canDisable = hasLocation && state !== 'missing' && state !== 'disabled';
-  const hasWriteAction = canMoveToCanonical || canReplace || canSetAsCopy || canCopyReal || canDisable;
+  const hasWriteAction = canPlaceRealHere || canReplace || canSetAsCopy || canCopyReal || canDisable;
 
   const menuAvailable = Boolean(cell) && state !== 'missing';
 
@@ -1352,8 +1354,8 @@ function CellActionMenu({
             <span>{t('matrix.cellMenu.copy')}</span>
           </DropdownMenuItem>
           {hasWriteAction && <DropdownMenuSeparator />}
-          {canMoveToCanonical && (
-            <DropdownMenuItem onSelect={() => onMoveToCanonical(row, platformId)}>
+          {canPlaceRealHere && (
+            <DropdownMenuItem onSelect={() => onPlaceRealHere(row, platformId)}>
               <ArrowUpToLine className="h-3.5 w-3.5" />
               <span>{t('matrix.cellMenu.moveToMain')}</span>
             </DropdownMenuItem>

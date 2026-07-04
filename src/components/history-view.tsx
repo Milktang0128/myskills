@@ -308,6 +308,7 @@ function HistoryRow({
 }) {
   const t = useT();
   const Icon = iconFor(row.action);
+  const action = labelFor(row.action, t);
   // Subtle left accent only when the row is part of a multi-row group —
   // a single-step row doesn't need the visual binding.
   const grouped = groupSize > 1;
@@ -337,7 +338,7 @@ function HistoryRow({
       <td className="px-3 py-2">
         <span className="inline-flex items-center gap-1 text-xs">
           <Icon className="h-3.5 w-3.5" />
-          {row.action}
+          {action}
           {/* Leader rows label the batch size so users know one undo
               covers multiple FS steps. Followers stay plain. */}
           {isLeader && groupSize > 1 && (
@@ -397,5 +398,25 @@ function iconFor(action: string) {
   if (action === 'symlink_create') return Link2;
   if (action === 'symlink_replace') return Replace;
   if (action === 'copy_to_canonical') return CopyIcon;
+  if (action === 'copy_real') return CopyIcon;
   return Link2;
+}
+
+function labelFor(action: string, t: ReturnType<typeof useT>): string {
+  switch (action) {
+    case 'symlink_create':
+      return t('history.action.symlinkCreate');
+    case 'symlink_replace':
+      return t('history.action.symlinkReplace');
+    case 'copy_to_canonical':
+      return t('history.action.copyToCanonical');
+    case 'copy_real':
+      return t('history.action.copyReal');
+    case 'disable':
+      return t('history.action.disable');
+    case 'enable':
+      return t('history.action.enable');
+    default:
+      return action;
+  }
 }

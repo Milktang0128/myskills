@@ -358,8 +358,9 @@ function inspectFixtureDb(dbPath, manifest, options = {}) {
           "SELECT key, value FROM settings WHERE key IN ('allow_external_network', 'theme', 'language', 'smoke.workflows.completed', 'smoke.scenarios.exported')",
         ).map((row) => [row.key, row.value]),
       );
+      const expectedNetworkSetting = options.frontendSmoke ? '1' : '0';
       if (
-        settings.allow_external_network !== '0' ||
+        settings.allow_external_network !== expectedNetworkSetting ||
         settings.theme !== 'dark' ||
         settings.language !== 'zh' ||
         settings['smoke.workflows.completed'] !== '1' ||
@@ -618,6 +619,7 @@ try {
       historySmoke: args.historySmoke,
       workflowSmoke: args.workflowSmoke,
       coverageSmoke: args.coverageSmoke,
+      frontendSmoke: args.frontendSmoke,
     });
     return Boolean(fixtureResult);
   }, timeoutMs).then((ok) => (ok ? { dbReady: true } : { dbReady: false }));
@@ -631,7 +633,8 @@ try {
     if ('code' in result) details.push(`process exit: code=${result.code} signal=${result.signal}`);
     if (stdout.trim()) details.push(`stdout:\n${stdout.trim()}`);
     if (stderr.trim()) details.push(`stderr:\n${stderr.trim()}`);
-    throw new Error(`Mounted DMG smoke failed: preview DB was not created.\n${details.join('\n')}`);
+    details.push(`DB exists: ${fs.existsSync(dbPath) ? 'yes' : 'no'}`);
+    throw new Error(`Mounted DMG smoke failed: expected smoke state was not reached.\n${details.join('\n')}`);
   }
 
   console.log(`tauri DMG smoke passed: ${dmgPath}`);

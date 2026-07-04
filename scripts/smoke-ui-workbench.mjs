@@ -1055,7 +1055,7 @@ function uiSmokePlugin() {
         if (args.path === 'tauri-app') {
           return {
             loader: 'js',
-            contents: 'export async function getVersion() { return "0.2.0-tauri.0"; }',
+            contents: 'export async function getVersion() { return "0.5.1"; }',
           };
         }
         if (args.path === 'tauri-updater') {
@@ -1106,19 +1106,19 @@ console.error = (...args) => {
 
 const cleanup = await renderWorkspace();
 try {
-  await waitFor('coverage matrix rows', () => text().includes('Main source:') && text().includes('fixture-in-sync'));
-  expectText('coverage matrix', 'Main source:');
+  await waitFor('coverage matrix rows', () => text().includes('Coverage matrix') && text().includes('fixture-in-sync'));
   expectText('coverage matrix', 'User Agents Folder');
   expectText('coverage matrix', 'Claude Code');
   expectText('coverage matrix', 'Codex');
   expectText('coverage matrix', 'fixture-stale');
   expectText('coverage matrix', 'fixture-broken');
-  expectText('coverage matrix', 'Sync 2 total');
-  expectText('coverage matrix', 'Manage sync');
-  expectText('coverage matrix', 'Disabled');
+  expectText('coverage matrix', 'Tidy up all · 3');
+  expectText('coverage matrix', 'Needs review · 1');
+  expectText('coverage matrix', 'Ready');
+  expectText('coverage matrix', 'Disabled Skills');
 
-  clickButton('Sync 2 total');
-  await waitFor('sync confirm dialog', () => text().includes('Sync from main source'));
+  clickButton('Tidy up all · 3');
+  await waitFor('sync confirm dialog', () => text().includes('Sync from source'));
   expectText('sync confirm', '2 writes');
   expectText('sync confirm', 'backup then replace');
   expectText('sync confirm', 'new copy');
@@ -1130,10 +1130,6 @@ try {
   clickButton('Broken');
   await waitFor('broken filter', () => text().includes('fixture-broken'));
   expectNoText('broken-filtered matrix', 'fixture-stale');
-
-  clickButton('Orphans');
-  await waitFor('orphan filter', () => text().includes('fixture-claude-only'));
-  expectNoText('orphan-filtered matrix', 'fixture-stale');
 
   clickButton('All Skills');
   await waitFor('library list rows', () => text().includes('fixture-stale'));
@@ -1157,11 +1153,11 @@ try {
   clickButton('catalog-slide-builder');
   await waitFor('discover preview', () => text().includes('Preview from skills.sh') && text().includes('SKILL.md'));
   expectText('discover preview', 'Install to');
-  expectText('discover preview', 'main source');
+  expectText('discover preview', 'source');
   expectText('discover preview', 'Use this skill to draft slide decks from markdown outlines.');
   clickButton('Install to 1 platform');
-  await waitFor('discover install plan', () => text().includes('Move to main source'));
-  expectText('discover install plan', 'copy into main source');
+  await waitFor('discover install plan', () => text().includes('Set as source'));
+  expectText('discover install plan', 'copy into the source');
   expectText('discover install plan', 'Apply 1 write');
   clickButton('Cancel');
   await waitFor('discover install plan close', () => !text().includes('Apply 1 write'));
@@ -1191,18 +1187,11 @@ try {
   await waitFor('create skill view', () => text().includes('Create Skill') && text().includes('Generate outline'));
   setTextareaBySmokeAction('create-skill-input', 'Create a PR review checklist skill.');
   clickButton('Generate outline');
-  await waitFor('create skill outline', () => text().includes('Directory / skill name') && text().includes('ui-smoke-created-skill'));
-  expectText('create skill outline back action', 'Back to input');
-  expectText('create skill outline regenerate action', 'Regenerate');
-  expectText('create skill outline discard action', 'Discard draft');
-  clickButton('Back to input');
-  await waitFor('create skill returned to input', () => text().includes('Generate outline'));
-  clickButton('Generate outline');
-  await waitFor('create skill outline after return', () => text().includes('Directory / skill name') && text().includes('ui-smoke-created-skill'));
-  clickButton('Continue questions');
   await waitFor('create skill question', () => text().includes('How cautious should it be before taking action?'));
   clickButton('Confirm writes');
-  await waitFor('create skill questions done', () => text().includes('Key questions are answered. Generate the draft next.'));
+  await waitFor('create skill outline', () => text().includes('Generate SKILL.md') && text().includes('Regenerate'));
+  expectText('create skill outline regenerate action', 'Regenerate');
+  expectText('create skill outline discard action', 'Discard draft');
   clickButton('Generate SKILL.md');
   await waitFor('create skill draft', () => text().includes('SKILL.md') && text().includes('Local safety checks passed'));
   clickButton('Review draft');
@@ -1224,27 +1213,18 @@ try {
 
   clickButton('Sync history');
   await waitFor('history view', () => text().includes('2 entries'));
-  expectText('history view', 'symlink_replace');
-  expectText('history view', 'symlink_create');
+  expectText('history view', 'replace copy');
+  expectText('history view', 'new copy');
   expectText('history view', 'backup →');
   expectText('history view', 'Rollback');
 
   clickButton('Settings');
-  await waitFor('settings view', () => text().includes('Allow external network requests'));
+  await waitFor('settings view', () => text().includes('Platforms') && text().includes('AI integration'));
   expectText('settings view', 'Platforms');
+  expectText('settings view', 'Connect your agent (MCP)');
   expectText('settings view', 'App updates');
   expectText('settings view', 'Check for updates');
-  expectText('settings view', 'Network enabled');
   expectText('settings view', 'AI integration');
-  expectText('settings migration discovery', 'Electron migration');
-  expectText('settings migration discovery', '1 valid of 2 candidate DBs');
-  expectText('settings migration discovery', 'read-only');
-  expectText('settings migration discovery', 'Valid Electron database');
-  expectText('settings migration discovery', 'Invalid candidate');
-  clickButton('Confirm for next launch');
-  await waitFor('migration confirmation saved', () =>
-    text().includes('Confirmation saved') && migrationConfirmationPath !== null,
-  );
   expectText('settings view', 'Scan errors (2)');
   expectText('settings view', 'Broken copy');
   expectText('settings view', 'Stats');
@@ -1272,11 +1252,6 @@ try {
   await waitFor('test connection button enabled', () => hasEnabledButton('Test connection'));
   clickButton('Test connection');
   await waitFor('LLM test result', () => text().includes('OK: OK (PONG)'));
-  clickButton('Allow external network requests');
-  await waitFor('network toggle', () => text().includes('Offline mode'));
-  clickButton('Discover');
-  await waitFor('discover offline gate', () => text().includes('External network is disabled in Settings'));
-  expectText('discover offline gate', 'Enable external network access in Settings to browse the catalog.');
 
   if (consoleErrors.length > 0) {
     throw new Error(`UI smoke captured console errors:\n${consoleErrors.join('\n')}`);

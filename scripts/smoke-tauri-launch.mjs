@@ -345,8 +345,9 @@ function inspectFixtureDb(dbPath, manifest, options = {}) {
           "SELECT key, value FROM settings WHERE key IN ('allow_external_network', 'theme', 'language', 'smoke.workflows.completed', 'smoke.scenarios.exported')",
         ).map((row) => [row.key, row.value]),
       );
+      const expectedNetworkSetting = options.frontendSmoke ? '1' : '0';
       if (
-        settings.allow_external_network !== '0' ||
+        settings.allow_external_network !== expectedNetworkSetting ||
         settings.theme !== 'dark' ||
         settings.language !== 'zh' ||
         settings['smoke.workflows.completed'] !== '1' ||
@@ -580,6 +581,7 @@ const dbReady = waitFor(() => {
     historySmoke: args.historySmoke,
     workflowSmoke: args.workflowSmoke,
     coverageSmoke: args.coverageSmoke,
+    frontendSmoke: args.frontendSmoke,
   });
   return Boolean(fixtureResult);
 }, timeoutMs).then((ok) => (ok ? { dbReady: true } : { dbReady: false }));
@@ -588,8 +590,9 @@ const result = await Promise.race([exitedEarly, dbReady]);
 await terminate(child);
 
 if (!result.dbReady) {
-  console.error('Tauri launch smoke failed: preview DB was not created before app exit/timeout.');
+  console.error('Tauri launch smoke failed: expected smoke state was not reached before app exit/timeout.');
   console.error(`expected DB: ${dbPath}`);
+  console.error(`DB exists: ${fs.existsSync(dbPath) ? 'yes' : 'no'}`);
   if (manifest) console.error(`fixture manifest: ${path.join(manifest.root, 'manifest.json')}`);
   if ('code' in result) console.error(`process exit: code=${result.code} signal=${result.signal}`);
   if (stdout.trim()) console.error(`stdout:\n${stdout.trim()}`);

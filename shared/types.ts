@@ -406,7 +406,14 @@ export interface SyncPlan {
   /** Used to drop expired plans. */
   expiresAt: number;
   /** The intended high-level user operation, for telemetry/UI. */
-  operation: 'sync_from_canonical' | 'promote_to_canonical' | 'disable' | 'enable' | 'create_skill';
+  operation:
+    | 'sync_from_canonical'
+    | 'promote_to_canonical'
+    | 'place_real_on_platform'
+    | 'copy_real_to_platform'
+    | 'disable'
+    | 'enable'
+    | 'create_skill';
   items: SyncPlanItem[];
 }
 
