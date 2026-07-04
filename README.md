@@ -1,3 +1,5 @@
+[![MseeP.ai Security Assessment Badge](https://mseep.net/pr/milktang0128-myskills-badge.png)](https://mseep.ai/app/milktang0128-myskills)
+
 <p align="center">
   <img src="build/icon.png" width="120" alt="MySkills" />
 </p>
