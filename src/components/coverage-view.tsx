@@ -260,15 +260,31 @@ export function CoverageView({ outerFilter, onToast, onSelectSkill, selectedSkil
     onToast(t('matrix.cellMenu.copied'));
   }
 
-  async function handleMoveCellToCanonical(row: CoverageRow, platformId: string) {
+  async function handlePlaceRealOnCell(row: CoverageRow, platformId: string) {
     if (!matrix) return;
-    const sourceLocationId = promoteSourceLocationId(row, platformId, matrix);
+    const sourceLocationId = realSourceLocationId(row, platformId, matrix);
     setBusy(true);
     try {
-      const plan = await api.sync.planPromote([
+      const plan = await api.sync.planPlaceReal([
         sourceLocationId
-          ? { skillId: row.skillId, sourceLocationId }
-          : { skillId: row.skillId },
+          ? { skillId: row.skillId, targetPlatformId: platformId, sourceLocationId }
+          : { skillId: row.skillId, targetPlatformId: platformId },
+      ]);
+      await presentPlan(plan);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleCopyRealToCell(row: CoverageRow, platformId: string) {
+    if (!matrix) return;
+    const sourceLocationId = realSourceLocationId(row, platformId, matrix);
+    setBusy(true);
+    try {
+      const plan = await api.sync.planCopyReal([
+        sourceLocationId
+          ? { skillId: row.skillId, targetPlatformId: platformId, sourceLocationId }
+          : { skillId: row.skillId, targetPlatformId: platformId },
       ]);
       await presentPlan(plan);
     } finally {
@@ -465,7 +481,8 @@ export function CoverageView({ outerFilter, onToast, onSelectSkill, selectedSkil
             onPromoteRow={handlePromoteRow}
             onOpenCellLocation={handleOpenCellLocation}
             onCopyCellPath={handleCopyCellPath}
-            onMoveCellToCanonical={handleMoveCellToCanonical}
+            onPlaceReal={handlePlaceRealOnCell}
+            onCopyReal={handleCopyRealToCell}
             onSetCellAsCopy={handleSetCellAsCopy}
             onDisableCell={handleDisableCell}
             onSelectRow={onSelectSkill}
@@ -495,7 +512,8 @@ function Table({
   onPromoteRow,
   onOpenCellLocation,
   onCopyCellPath,
-  onMoveCellToCanonical,
+  onPlaceReal,
+  onCopyReal,
   onSetCellAsCopy,
   onDisableCell,
   onSelectRow,
@@ -509,7 +527,8 @@ function Table({
   onPromoteRow: (r: CoverageRow) => void;
   onOpenCellLocation: (cell: CoverageCell) => void;
   onCopyCellPath: (cell: CoverageCell) => void;
-  onMoveCellToCanonical: (row: CoverageRow, platformId: string) => void;
+  onPlaceReal: (row: CoverageRow, platformId: string) => void;
+  onCopyReal: (row: CoverageRow, platformId: string) => void;
   onSetCellAsCopy: (row: CoverageRow, platformId: string, forceReplace?: boolean) => void;
   onDisableCell: (row: CoverageRow, cell: CoverageCell) => void;
   onSelectRow: (id: string) => void;
@@ -672,8 +691,9 @@ function Table({
                       onOpenChange={(open) => setOpenCellKey(open ? cellKey : null)}
                       onOpenLocation={onOpenCellLocation}
                       onCopyPath={onCopyCellPath}
-                      onMoveToCanonical={onMoveCellToCanonical}
-                      onSetAsCopy={onSetCellAsCopy}
+                      onPlaceReal={onPlaceReal}
+                      onCopyReal={onCopyReal}
+                      onReplaceWithCopy={onSetCellAsCopy}
                       onDisable={onDisableCell}
                     />
                   </td>
@@ -738,8 +758,9 @@ function CellActionMenu({
   onOpenChange,
   onOpenLocation,
   onCopyPath,
-  onMoveToCanonical,
-  onSetAsCopy,
+  onPlaceReal,
+  onCopyReal,
+  onReplaceWithCopy,
   onDisable,
 }: {
   row: CoverageRow;
@@ -751,8 +772,9 @@ function CellActionMenu({
   onOpenChange: (open: boolean) => void;
   onOpenLocation: (cell: CoverageCell) => void;
   onCopyPath: (cell: CoverageCell) => void;
-  onMoveToCanonical: (row: CoverageRow, platformId: string) => void;
-  onSetAsCopy: (row: CoverageRow, platformId: string, forceReplace?: boolean) => void;
+  onPlaceReal: (row: CoverageRow, platformId: string) => void;
+  onCopyReal: (row: CoverageRow, platformId: string) => void;
+  onReplaceWithCopy: (row: CoverageRow, platformId: string, forceReplace?: boolean) => void;
   onDisable: (row: CoverageRow, cell: CoverageCell) => void;
 }) {
   const t = useT();
@@ -762,7 +784,8 @@ function CellActionMenu({
   const canonicalHasRealSource = canonicalCell?.state === 'present';
   const hasLocation = Boolean(cell?.locationId);
   const label = describeCell(state, cell?.drift, isCanonical, t);
-  const canMoveToCanonical = Boolean(promoteSourceLocationId(row, platformId, matrix));
+  const canPlaceReal = Boolean(realSourceLocationId(row, platformId, matrix));
+  const canCopyReal = canPlaceReal && hasLocation;
   const canReplace =
     !isCanonical &&
     row.hasCanonicalSource &&
@@ -776,7 +799,7 @@ function CellActionMenu({
     state === 'present' &&
     cell?.drift !== 'stale';
   const canDisable = hasLocation && state !== 'missing' && state !== 'disabled';
-  const hasWriteAction = canMoveToCanonical || canReplace || canSetAsCopy || canDisable;
+  const hasWriteAction = canPlaceReal || canCopyReal || canReplace || canSetAsCopy || canDisable;
 
   async function run(action: () => void | Promise<void>) {
     onOpenChange(false);
@@ -819,25 +842,32 @@ function CellActionMenu({
             onClick={() => run(() => onCopyPath(cell))}
           />
           {hasWriteAction && <span className="my-1 block h-px bg-border" />}
-          {canMoveToCanonical && (
+          {canPlaceReal && (
             <CellMenuButton
               icon={<ArrowUpToLine className="h-3.5 w-3.5" />}
-              label={t('matrix.cellMenu.moveToMain')}
-              onClick={() => run(() => onMoveToCanonical(row, platformId))}
+              label={t('matrix.cellMenu.placeRealHere')}
+              onClick={() => run(() => onPlaceReal(row, platformId))}
+            />
+          )}
+          {canCopyReal && (
+            <CellMenuButton
+              icon={<Copy className="h-3.5 w-3.5" />}
+              label={t('matrix.cellMenu.copyRealHere')}
+              onClick={() => run(() => onCopyReal(row, platformId))}
             />
           )}
           {canSetAsCopy && (
             <CellMenuButton
               icon={<Link2 className="h-3.5 w-3.5" />}
               label={t('matrix.cellMenu.setAsCopy')}
-              onClick={() => run(() => onSetAsCopy(row, platformId, true))}
+              onClick={() => run(() => onReplaceWithCopy(row, platformId, true))}
             />
           )}
           {canReplace && (
             <CellMenuButton
               icon={<Replace className="h-3.5 w-3.5" />}
               label={t('matrix.cellMenu.replaceOld')}
-              onClick={() => run(() => onSetAsCopy(row, platformId))}
+              onClick={() => run(() => onReplaceWithCopy(row, platformId))}
             />
           )}
           {canDisable && (
@@ -907,24 +937,18 @@ function describeCell(
   }
 }
 
-function promoteSourceLocationId(
+function realSourceLocationId(
   row: CoverageRow,
   platformId: string,
   matrix: CoverageMatrix,
 ): number | undefined {
-  const canonicalCell = row.cells[matrix.canonicalPlatform];
-  if (canonicalCell?.state === 'present') return undefined;
-
   const cell = row.cells[platformId];
-  if (!cell || cell.state === 'missing' || cell.state === 'disabled') return undefined;
-
-  if (platformId !== matrix.canonicalPlatform && cell.locationId) {
+  if (cell?.locationId && cell.state !== 'missing' && cell.state !== 'disabled') {
     return cell.locationId;
   }
 
-  if (platformId === matrix.canonicalPlatform && cell.realPath) {
-    const owner = matrix.platforms
-      .filter((p) => p !== matrix.canonicalPlatform)
+  if (cell?.realPath) {
+    const sameRealPath = matrix.platforms
       .map((p) => row.cells[p])
       .find(
         (candidate) =>
@@ -933,8 +957,27 @@ function promoteSourceLocationId(
           candidate.state !== 'disabled' &&
           candidate.realPath === cell.realPath,
       );
-    return owner?.locationId;
+    if (sameRealPath?.locationId) return sameRealPath.locationId;
   }
+
+  const canonicalCell = row.cells[matrix.canonicalPlatform];
+  if (
+    canonicalCell?.locationId &&
+    canonicalCell.state !== 'missing' &&
+    canonicalCell.state !== 'disabled'
+  ) {
+    return canonicalCell.locationId;
+  }
+
+  const fallback = matrix.platforms
+    .map((p) => row.cells[p])
+    .find(
+      (candidate) =>
+        candidate?.locationId &&
+        candidate.state !== 'missing' &&
+        candidate.state !== 'disabled',
+    );
+  if (fallback?.locationId) return fallback.locationId;
 
   return undefined;
 }

@@ -65,6 +65,7 @@ export function SyncConfirm({
       i.action === 'symlink_create' ||
       i.action === 'symlink_replace' ||
       i.action === 'copy_to_canonical' ||
+      i.action === 'copy_real' ||
       i.action === 'disable' ||
       i.action === 'enable',
   );
@@ -79,6 +80,10 @@ export function SyncConfirm({
   const title =
     plan.operation === 'promote_to_canonical'
       ? t('syncConfirm.title.promote')
+      : plan.operation === 'place_real_on_platform'
+      ? t('syncConfirm.title.placeReal')
+      : plan.operation === 'copy_real_to_platform'
+      ? t('syncConfirm.title.copyReal')
       : plan.operation === 'create_skill'
       ? t('syncConfirm.title.createSkill')
       : plan.operation === 'disable'
@@ -89,6 +94,10 @@ export function SyncConfirm({
   const subtitle =
     plan.operation === 'promote_to_canonical'
       ? t('syncConfirm.subtitle.promoteFull', { platform: canonicalPlatform })
+      : plan.operation === 'place_real_on_platform'
+      ? t('syncConfirm.subtitle.placeReal')
+      : plan.operation === 'copy_real_to_platform'
+      ? t('syncConfirm.subtitle.copyReal')
       : plan.operation === 'create_skill'
       ? t('syncConfirm.subtitle.createSkill', { platform: canonicalPlatform })
       : plan.operation === 'disable'
@@ -240,7 +249,8 @@ function ItemRow({ item }: { item: SyncPlanItem }) {
       </div>
       {(item.action === 'symlink_create' ||
         item.action === 'symlink_replace' ||
-        item.action === 'copy_to_canonical') && (
+        item.action === 'copy_to_canonical' ||
+        item.action === 'copy_real') && (
         <div className="mt-0.5 font-mono text-[10px] text-muted-foreground break-all pl-5">
           {item.targetPath} ← {item.sourceRealPath}
         </div>
@@ -264,6 +274,7 @@ function iconFor(item: SyncPlanItem) {
     case 'symlink_replace':
       return Replace;
     case 'copy_to_canonical':
+    case 'copy_real':
       return CopyIcon;
     case 'disable':
       return EyeOff;
@@ -285,6 +296,8 @@ function toneFor(item: SyncPlanItem): string {
       return 'text-amber-600';
     case 'copy_to_canonical':
       return 'text-purple-600';
+    case 'copy_real':
+      return 'text-purple-600';
     case 'disable':
       return 'text-muted-foreground';
     case 'enable':
@@ -305,6 +318,8 @@ function labelFor(item: SyncPlanItem, t: ReturnType<typeof useT>): string {
       return t('syncConfirm.action.backupSymlink');
     case 'copy_to_canonical':
       return t('syncConfirm.action.copyToCanonical');
+    case 'copy_real':
+      return t('syncConfirm.action.copyReal');
     case 'disable':
       return t('syncConfirm.action.disable');
     case 'enable':

@@ -392,6 +392,6 @@ function HistoryRow({
 function iconFor(action: string) {
   if (action === 'symlink_create') return Link2;
   if (action === 'symlink_replace') return Replace;
-  if (action === 'copy_to_canonical') return CopyIcon;
+  if (action === 'copy_to_canonical' || action === 'copy_real') return CopyIcon;
   return Link2;
 }

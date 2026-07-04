@@ -290,6 +290,7 @@ export type SyncAction =
   | 'symlink_create'           // create a symlink at target (target is absent or broken)
   | 'symlink_replace'          // backup existing target dir, then symlink_create
   | 'copy_to_canonical'        // copy source dir into canonical (promote step 1)
+  | 'copy_real'                // copy source dir into a chosen platform as a real directory
   // Enable/disable a single location by moving its folder between the
   // platform's live dir and its `.disabled/` subdir. The agent tool reads
   // only the live dir, so this is how a skill is hidden from / restored to
@@ -383,7 +384,14 @@ export interface SyncPlan {
   /** Used to drop expired plans. */
   expiresAt: number;
   /** The intended high-level user operation, for telemetry/UI. */
-  operation: 'sync_from_canonical' | 'promote_to_canonical' | 'disable' | 'enable' | 'create_skill';
+  operation:
+    | 'sync_from_canonical'
+    | 'promote_to_canonical'
+    | 'place_real_on_platform'
+    | 'copy_real_to_platform'
+    | 'disable'
+    | 'enable'
+    | 'create_skill';
   items: SyncPlanItem[];
 }
 

@@ -1297,6 +1297,8 @@ pub fn sync_plan(payload: Option<Value>, state: State<'_, AppState>) -> AppResul
     let plan = match operation {
         "sync_from_canonical" => plan_sync_from_canonical(&db, requests)?,
         "promote_to_canonical" => plan_promote_to_canonical(&db, requests)?,
+        "place_real_on_platform" => plan_real_to_platform(&db, requests, true)?,
+        "copy_real_to_platform" => plan_real_to_platform(&db, requests, false)?,
         _ => return Err(AppError::new("INVALID_INPUT", "unknown plan kind")),
     };
     store_plan(&state, &plan)?;
@@ -1440,6 +1442,169 @@ fn plan_promote_to_canonical(db: &Connection, requests: &[Value]) -> AppResult<V
         }
     }
     Ok(finalize_sync_plan("promote_to_canonical", items))
+}
+
+fn plan_real_to_platform(
+    db: &Connection,
+    requests: &[Value],
+    repoint_others: bool,
+) -> AppResult<Value> {
+    let platforms = sync_platforms(db)?;
+    let operation = if repoint_others {
+        "place_real_on_platform"
+    } else {
+        "copy_real_to_platform"
+    };
+    let mut items = Vec::new();
+    for req in requests {
+        let Some(skill_id) = req.get("skillId").and_then(Value::as_str) else {
+            continue;
+        };
+        let Some(target_platform_id) = req.get("targetPlatformId").and_then(Value::as_str) else {
+            continue;
+        };
+        let Some(target_platform) = platforms.iter().find(|p| p.id == target_platform_id) else {
+            continue;
+        };
+        let Some(skill) = sync_skill(db, skill_id)? else {
+            continue;
+        };
+        let locs = sync_locations_for_skill(db, skill_id)?;
+        let source_location_id = req.get("sourceLocationId").and_then(Value::as_i64);
+        let Some(source) =
+            select_real_source_location(&locs, source_location_id, target_platform_id)
+        else {
+            continue;
+        };
+        let target = locs
+            .iter()
+            .find(|loc| loc.platform_id == target_platform_id && !loc.is_disabled)
+            .cloned();
+        let op_group_id = Uuid::new_v4().to_string();
+        let copy_item = build_copy_real_item(SyncBuildItemArgs {
+            skill: &skill,
+            source: Some(&source),
+            target: target.as_ref(),
+            source_platform_id: &source.platform_id,
+            target_platform_id,
+            target_platform_dir: &target_platform.skills_dir,
+            op_group_id: &op_group_id,
+            override_action: Some("copy_real"),
+        });
+        let copy_action = copy_item
+            .get("action")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        let target_path = if copy_action == "skip" {
+            target
+                .as_ref()
+                .filter(|loc| !loc.is_symlink)
+                .map(|loc| loc.real_path.clone())
+                .or_else(|| {
+                    copy_item
+                        .get("targetPath")
+                        .and_then(Value::as_str)
+                        .map(str::to_string)
+                })
+                .unwrap_or_default()
+        } else {
+            copy_item
+                .get("targetPath")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string()
+        };
+        let basename = copy_item
+            .get("targetBasename")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        let can_repoint = repoint_others && (copy_action == "copy_real" || copy_action == "skip");
+        items.push(copy_item);
+        if !can_repoint {
+            continue;
+        }
+        for loc in locs
+            .iter()
+            .filter(|loc| loc.platform_id != target_platform_id && !loc.is_disabled)
+        {
+            let Some(platform) = platforms.iter().find(|p| p.id == loc.platform_id) else {
+                continue;
+            };
+            let symlink_path = PathBuf::from(&platform.skills_dir).join(&basename);
+            items.push(json!({
+                "skillName": skill.name,
+                "skillId": skill.id,
+                "opGroupId": op_group_id,
+                "targetBasename": basename,
+                "sourcePlatformId": target_platform_id,
+                "sourceLocationId": -1,
+                "sourceRealPath": target_path,
+                "sourceDev": 0,
+                "sourceIno": 0,
+                "sourceHash": source.content_hash,
+                "targetPlatformId": loc.platform_id,
+                "targetPath": symlink_path.to_string_lossy(),
+                "targetHash": loc.content_hash,
+                "mode": "symlink",
+                "action": "symlink_replace"
+            }));
+        }
+    }
+    Ok(finalize_sync_plan(operation, items))
+}
+
+fn select_real_source_location(
+    locs: &[LocRow],
+    source_location_id: Option<i64>,
+    target_platform_id: &str,
+) -> Option<LocRow> {
+    source_location_id
+        .and_then(|id| {
+            locs.iter()
+                .find(|loc| loc.id == id && !loc.is_disabled && !loc.is_broken_link)
+                .cloned()
+        })
+        .or_else(|| {
+            locs.iter()
+                .find(|loc| {
+                    loc.platform_id == target_platform_id && !loc.is_disabled && !loc.is_broken_link
+                })
+                .cloned()
+        })
+        .or_else(|| {
+            locs.iter()
+                .find(|loc| !loc.is_disabled && !loc.is_broken_link && !loc.is_symlink)
+                .cloned()
+        })
+        .or_else(|| {
+            locs.iter()
+                .find(|loc| !loc.is_disabled && !loc.is_broken_link)
+                .cloned()
+        })
+}
+
+fn build_copy_real_item(args: SyncBuildItemArgs<'_>) -> Value {
+    let source = args.source.cloned();
+    let target = args.target.cloned();
+    let mut item = build_sync_item(args);
+    item["mode"] = json!("copy");
+    if item.get("action").and_then(Value::as_str) != Some("copy_real") {
+        return item;
+    }
+    if let (Some(source), Some(target)) = (source, target) {
+        let same_real_path = !target.is_symlink && target.real_path == source.real_path;
+        let same_hash = !target.is_symlink
+            && source.content_hash.is_some()
+            && target.content_hash.is_some()
+            && source.content_hash == target.content_hash;
+        if same_real_path || same_hash {
+            item["action"] = json!("skip");
+            item["reason"] = json!("same_hash");
+        }
+    }
+    item
 }
 
 #[tauri::command]
@@ -1734,7 +1899,7 @@ fn rollback_one_row(row: &RollbackRow) -> AppResult<()> {
     match row.action.as_str() {
         "symlink_create" | "symlink_replace" => rollback_symlink_row(row),
         "disable" | "enable" => rollback_move_row(row),
-        "copy_to_canonical" => rollback_copy_row(row),
+        "copy_to_canonical" | "copy_real" => rollback_copy_row(row),
         action => Err(AppError::new(
             "UNSUPPORTED",
             format!("rollback unsupported for action={action}"),
@@ -2412,7 +2577,7 @@ fn execute_sync_item(
     {
         "symlink_create" => do_symlink_item(db, history_id, backup_root, item, false),
         "symlink_replace" => do_symlink_item(db, history_id, backup_root, item, true),
-        "copy_to_canonical" => do_copy_item(db, history_id, backup_root, item),
+        "copy_to_canonical" | "copy_real" => do_copy_item(db, history_id, backup_root, item),
         "disable" | "enable" => do_move_item(item),
         action => Err(AppError::new(
             "SYNC_EXECUTE_FAILED",
@@ -3886,6 +4051,184 @@ mod tests {
                 .and_then(Value::as_str),
             Some("target_exists_file")
         );
+        fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn sync_plan_place_real_targets_clicked_platform() {
+        let conn = sync_conn();
+        let root = temp_dir("place-real-platform");
+        let shared_root = root.join("shared");
+        let codex_root = root.join("codex");
+        let user_root = root.join("user");
+        fs::create_dir_all(&shared_root).unwrap();
+        fs::create_dir_all(&codex_root).unwrap();
+        fs::create_dir_all(&user_root).unwrap();
+        conn.execute(
+            "INSERT INTO settings (key, value) VALUES ('canonical_platform', 'shared')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO platforms (id, label, skills_dir, enabled, sort_order) VALUES
+             ('shared', 'User Agents Folder', ?1, 1, 0),
+             ('codex', 'Codex', ?2, 1, 1),
+             ('user', 'User', ?3, 1, 2)",
+            params![
+                shared_root.to_string_lossy(),
+                codex_root.to_string_lossy(),
+                user_root.to_string_lossy()
+            ],
+        )
+        .unwrap();
+        insert_coverage_skill(&conn, "skill-place", "place-me");
+        let source = write_skill(&codex_root, "place-me", "place-me");
+        let source_hash = hash_skill_md(&source).unwrap();
+        insert_coverage_location(
+            &conn,
+            "skill-place",
+            "codex",
+            &source.to_string_lossy(),
+            &source.to_string_lossy(),
+            false,
+            false,
+            false,
+            Some(&source_hash),
+        );
+        insert_coverage_location(
+            &conn,
+            "skill-place",
+            "shared",
+            &shared_root.join("place-me").to_string_lossy(),
+            &source.to_string_lossy(),
+            true,
+            false,
+            false,
+            Some(&source_hash),
+        );
+        insert_coverage_location(
+            &conn,
+            "skill-place",
+            "user",
+            &user_root.join("place-me").to_string_lossy(),
+            &source.to_string_lossy(),
+            true,
+            false,
+            false,
+            Some(&source_hash),
+        );
+        let user_location_id: i64 = conn
+            .query_row(
+                "SELECT id FROM skill_locations WHERE skill_id = 'skill-place' AND platform_id = 'user'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+
+        let plan = plan_real_to_platform(
+            &conn,
+            &[json!({
+                "skillId": "skill-place",
+                "targetPlatformId": "user",
+                "sourceLocationId": user_location_id
+            })],
+            true,
+        )
+        .unwrap();
+
+        assert_eq!(
+            plan.get("operation").and_then(Value::as_str),
+            Some("place_real_on_platform")
+        );
+        let items = plan.get("items").and_then(Value::as_array).unwrap();
+        let copy_item = items
+            .iter()
+            .find(|item| item.get("action").and_then(Value::as_str) == Some("copy_real"))
+            .unwrap();
+        assert_eq!(
+            copy_item.get("targetPlatformId").and_then(Value::as_str),
+            Some("user")
+        );
+        let expected_user_path = user_root.join("place-me").to_string_lossy().to_string();
+        assert_eq!(
+            copy_item.get("targetPath").and_then(Value::as_str),
+            Some(expected_user_path.as_str())
+        );
+        let repointed = items
+            .iter()
+            .filter(|item| item.get("action").and_then(Value::as_str) == Some("symlink_replace"))
+            .collect::<Vec<_>>();
+        assert_eq!(repointed.len(), 2);
+        assert!(repointed.iter().all(|item| {
+            item.get("sourcePlatformId").and_then(Value::as_str) == Some("user")
+                && item.get("sourceRealPath").and_then(Value::as_str)
+                    == Some(expected_user_path.as_str())
+        }));
+        fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn sync_plan_copy_real_is_executable_write() {
+        let conn = sync_conn();
+        let root = temp_dir("copy-real-platform");
+        let codex_root = root.join("codex");
+        let user_root = root.join("user");
+        fs::create_dir_all(&codex_root).unwrap();
+        fs::create_dir_all(&user_root).unwrap();
+        conn.execute(
+            "INSERT INTO platforms (id, label, skills_dir, enabled, sort_order) VALUES
+             ('codex', 'Codex', ?1, 1, 0),
+             ('user', 'User', ?2, 1, 1)",
+            params![codex_root.to_string_lossy(), user_root.to_string_lossy()],
+        )
+        .unwrap();
+        insert_coverage_skill(&conn, "skill-copy-real", "copy-me");
+        let source = write_skill(&codex_root, "copy-me", "copy-me");
+        let source_hash = hash_skill_md(&source).unwrap();
+        insert_coverage_location(
+            &conn,
+            "skill-copy-real",
+            "codex",
+            &source.to_string_lossy(),
+            &source.to_string_lossy(),
+            false,
+            false,
+            false,
+            Some(&source_hash),
+        );
+        insert_coverage_location(
+            &conn,
+            "skill-copy-real",
+            "user",
+            &user_root.join("copy-me").to_string_lossy(),
+            &source.to_string_lossy(),
+            true,
+            false,
+            false,
+            Some(&source_hash),
+        );
+
+        let plan = plan_real_to_platform(
+            &conn,
+            &[json!({
+                "skillId": "skill-copy-real",
+                "targetPlatformId": "user"
+            })],
+            false,
+        )
+        .unwrap();
+
+        assert_eq!(
+            plan.get("operation").and_then(Value::as_str),
+            Some("copy_real_to_platform")
+        );
+        let items = plan.get("items").and_then(Value::as_array).unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!(
+            items[0].get("action").and_then(Value::as_str),
+            Some("copy_real")
+        );
+        assert_eq!(items[0].get("mode").and_then(Value::as_str), Some("copy"));
         fs::remove_dir_all(root).ok();
     }
 

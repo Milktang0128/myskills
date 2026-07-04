@@ -396,6 +396,10 @@ export const api = {
       bridge().invoke(IPC.sync.plan, { kind: 'sync_from_canonical', requests }) as Promise<SyncPlan>,
     planPromote: (requests: Array<{ skillId: string; sourceLocationId?: number }>) =>
       bridge().invoke(IPC.sync.plan, { kind: 'promote_to_canonical', requests }) as Promise<SyncPlan>,
+    planPlaceReal: (requests: Array<{ skillId: string; targetPlatformId: PlatformId; sourceLocationId?: number }>) =>
+      bridge().invoke(IPC.sync.plan, { kind: 'place_real_on_platform', requests }) as Promise<SyncPlan>,
+    planCopyReal: (requests: Array<{ skillId: string; targetPlatformId: PlatformId; sourceLocationId?: number }>) =>
+      bridge().invoke(IPC.sync.plan, { kind: 'copy_real_to_platform', requests }) as Promise<SyncPlan>,
     planToggleDisabled: (
       requests: Array<{ skillId: string; locationId: number; disable: boolean }>,
     ) => bridge().invoke(IPC.sync.planToggleDisabled, { requests }) as Promise<SyncPlan>,
