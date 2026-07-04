@@ -217,6 +217,18 @@ export type CoverageCellState =
  */
 export type CoverageDrift = 'in_sync' | 'stale' | 'only_here' | 'no_canonical';
 
+/**
+ * Freshness is evidence about which differing copy may be newer. It is not a
+ * conflict resolver: when hashes differ, the user still has to choose.
+ */
+export type CoverageFreshness = 'same' | 'newer' | 'older' | 'same_time' | 'unknown';
+export type CoverageFreshnessBasis =
+  | 'canonical'
+  | 'hash'
+  | 'mtime'
+  | 'no_canonical'
+  | 'unavailable';
+
 export interface CoverageCell {
   state: CoverageCellState;
   /** The skill_locations.id for this cell (when present). UI uses it to call
@@ -229,6 +241,10 @@ export interface CoverageCell {
   /** Platform id this cell's symlink resolves to (when state=symlink/symlink_other). */
   resolvesToPlatformId?: PlatformId;
   drift?: CoverageDrift;
+  freshness?: CoverageFreshness;
+  freshnessBasis?: CoverageFreshnessBasis;
+  /** This cell's mtime minus the canonical cell's mtime, when both are known. */
+  mtimeDeltaMs?: number | null;
 }
 
 export interface CoverageRow {

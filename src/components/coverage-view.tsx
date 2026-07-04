@@ -43,6 +43,7 @@ import type {
   CoverageCell,
   CoverageDrift,
   CoverageFilter,
+  CoverageFreshness,
   CoverageMatrix,
   CoverageRow,
   CoverageCellState,
@@ -1183,19 +1184,22 @@ function DiffView({
 function CellGlyph({
   state,
   drift,
+  freshness,
   isCanonical,
 }: {
   state: CoverageCellState;
   drift?: CoverageDrift;
+  freshness?: CoverageFreshness;
   isCanonical: boolean;
 }) {
   const t = useT();
   const stale = drift === 'stale';
-  const label = describeCell(state, drift, isCanonical, t);
+  const label = describeCell(state, drift, isCanonical, t, freshness);
+  const staleTag = stale ? freshnessTagLabel(freshness, t) : null;
   const wrapper = (icon: React.ReactNode, tone: string) => (
     <span className={cn('inline-flex items-center gap-1', tone)} title={label} aria-label={label}>
       {icon}
-      {stale && <span className="text-[9px] uppercase tracking-wider">{t('matrix.cellTag.stale')}</span>}
+      {staleTag && <span className="text-[9px] uppercase tracking-wider">{staleTag}</span>}
     </span>
   );
   switch (state) {
@@ -1268,7 +1272,7 @@ function CellActionMenu({
     (p) => p !== platformId && row.cells[p]?.state === 'present',
   );
   const canCopyReal = hasRealSourceElsewhere && state !== 'present';
-  const label = describeCell(state, cell?.drift, isCanonical, t);
+  const label = describeCell(state, cell?.drift, isCanonical, t, cell?.freshness);
   const canPlaceRealHere = hasLocation && state !== 'disabled';
   const canReplace =
     !isCanonical &&
@@ -1336,7 +1340,12 @@ function CellActionMenu({
             'disabled:cursor-default disabled:opacity-50',
           )}
         >
-          <CellGlyph state={state} drift={cell?.drift} isCanonical={isCanonical} />
+          <CellGlyph
+            state={state}
+            drift={cell?.drift}
+            freshness={cell?.freshness}
+            isCanonical={isCanonical}
+          />
         </button>
       </DropdownMenuTrigger>
       {cell && (
@@ -1395,11 +1404,15 @@ function describeCell(
   drift: CoverageDrift | undefined,
   isCanonical: boolean,
   t: ReturnType<typeof useT>,
+  freshness?: CoverageFreshness,
 ): string {
   switch (state) {
     case 'present':
       if (isCanonical) return t('matrix.cell.canonical');
-      if (drift === 'stale') return t('matrix.cell.stale');
+      if (drift === 'stale') {
+        const evidence = freshnessDetailLabel(freshness, t);
+        return evidence ? `${t('matrix.cell.stale')} · ${evidence}` : t('matrix.cell.stale');
+      }
       if (drift === 'only_here') return t('matrix.cell.onlyHere');
       return t('matrix.cell.present');
     case 'symlink':
@@ -1413,6 +1426,38 @@ function describeCell(
     case 'missing':
     default:
       return t('matrix.cell.missing');
+  }
+}
+
+function freshnessTagLabel(freshness: CoverageFreshness | undefined, t: ReturnType<typeof useT>) {
+  switch (freshness) {
+    case 'newer':
+      return t('matrix.cellFreshness.newer');
+    case 'older':
+      return t('matrix.cellFreshness.older');
+    case 'same_time':
+      return t('matrix.cellFreshness.sameTime');
+    case 'unknown':
+      return t('matrix.cellFreshness.unknown');
+    case 'same':
+    default:
+      return t('matrix.cellTag.stale');
+  }
+}
+
+function freshnessDetailLabel(freshness: CoverageFreshness | undefined, t: ReturnType<typeof useT>) {
+  switch (freshness) {
+    case 'newer':
+      return t('matrix.cellFreshnessDetail.newer');
+    case 'older':
+      return t('matrix.cellFreshnessDetail.older');
+    case 'same_time':
+      return t('matrix.cellFreshnessDetail.sameTime');
+    case 'unknown':
+      return t('matrix.cellFreshnessDetail.unknown');
+    case 'same':
+    default:
+      return '';
   }
 }
 

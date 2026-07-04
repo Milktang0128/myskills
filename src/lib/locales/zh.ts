@@ -5,7 +5,7 @@
  *   - 偏简洁、近原文，避免冗长副词。
  *   - 操作按钮使用动词短语：「同步」「设为来源」「保存」「取消」。
  *   - 产品词表（不暴露代码术语给用户）：
- *       canonical → 来源 ／ symlink → 同步副本 ／ stale → 旧版本
+ *       canonical → 来源 ／ symlink → 同步副本 ／ stale → 内容不一致
  *       missing → 未安装 ／ orphan → 孤立 ／ promote → 设为来源
  *       drift → 不一致
  *   - 保留英文：API key、LLM、SKILL.md、frontmatter。
@@ -126,7 +126,7 @@ export const zh: Dict = {
   'matrix.bulk.confirm': '{{count}} 项需确认',
   'matrix.bulk.confirm.title': '这些技能内容对不上或链接损坏，需逐个核对',
   'matrix.cell.canonical': '来源（真实文件）',
-  'matrix.cell.stale': '旧版本 — 与来源不一致。点击解决（由你选保留哪一份）',
+  'matrix.cell.stale': '内容不一致 — 与来源不同。点击核对后选择保留哪一份',
   'matrix.cell.onlyHere': '只在此处 — 来源还没有这一份',
   'matrix.cell.present': '存在',
   'matrix.cell.symlink': '已开启 · 已同步',
@@ -137,7 +137,7 @@ export const zh: Dict = {
   'matrix.cell.toggleHint': '{{state}} — 点击切换，右键更多操作',
   'matrix.legend.canonical': '来源',
   'matrix.legend.inSync': '已同步',
-  'matrix.legend.stale': '旧版本',
+  'matrix.legend.stale': '内容不一致',
   'matrix.legend.symlinkCanonical': '已开启 · 已同步',
   'matrix.legend.symlinkOther': '指向其他位置',
   'matrix.legend.broken': '失效',
@@ -153,7 +153,15 @@ export const zh: Dict = {
   'matrix.toast.tidied': '已整理「{{skill}}」',
   'matrix.toast.undone': '已撤销',
   'matrix.toast.failedSuffix': '{{count}} 项失败',
-  'matrix.cellTag.stale': '旧版本',
+  'matrix.cellTag.stale': '内容不一致',
+  'matrix.cellFreshness.newer': '疑似更新',
+  'matrix.cellFreshness.older': '疑似较旧',
+  'matrix.cellFreshness.sameTime': '同时间',
+  'matrix.cellFreshness.unknown': '需核对',
+  'matrix.cellFreshnessDetail.newer': '疑似更新（按修改时间推断）',
+  'matrix.cellFreshnessDetail.older': '疑似较旧（按修改时间推断）',
+  'matrix.cellFreshnessDetail.sameTime': '修改时间相同，无法判断谁更新',
+  'matrix.cellFreshnessDetail.unknown': '缺少可靠时间证据，无法判断谁更新',
   'matrix.cellMenu.open': '打开位置',
   'matrix.cellMenu.copy': '复制路径',
   'matrix.cellMenu.copied': '路径已复制',
@@ -330,7 +338,7 @@ export const zh: Dict = {
   'detail.loc.canonical': '来源',
   'detail.loc.symlink': '同步副本',
   'detail.loc.inSync': '已同步',
-  'detail.loc.stale': '旧版本 — 比来源落后',
+  'detail.loc.stale': '内容不一致 — 与来源不同',
   'detail.loc.onlyVersion': '孤立版本 — 来源还没收录',
   'detail.loc.installPrefix': '安装位置：',
   'detail.loc.targetPrefix': '真实目标：',
@@ -490,12 +498,12 @@ export const zh: Dict = {
   'syncConfirm.title.promote': '设为来源',
   'syncConfirm.title.install': '确认安装',
   'syncConfirm.title.createSkill': '创造技能',
-  'syncConfirm.subtitle.sync': '其他平台下的副本会指向来源。旧版本会先备份。',
+  'syncConfirm.subtitle.sync': '其他平台下的副本会指向来源。被覆盖的不同版本会先备份。',
   'syncConfirm.subtitle.promote': '把这些技能设为来源单独管理。其他平台的副本会指向来源，来源更新时同步更新。',
   'syncConfirm.subtitle.install': '从 skills.sh 下载到来源。其他选中的平台会获得指向来源的副本。',
   'syncConfirm.subtitle.createSkill': '把确认后的 SKILL.md 装到 {{platform}}（作为来源）。其他选中的平台会获得同步副本。',
   'syncConfirm.section.create': '新建副本',
-  'syncConfirm.section.replace': '替换旧版本（先备份）',
+  'syncConfirm.section.replace': '替换不同版本（先备份）',
   'syncConfirm.section.copy': '复制到来源',
   'syncConfirm.section.skip': '已同步（已跳过）',
   'syncConfirm.section.conflict': '冲突 — 应用前需先解决',

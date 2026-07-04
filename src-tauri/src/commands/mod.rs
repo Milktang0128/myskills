@@ -1432,59 +1432,131 @@ pub(crate) fn coverage_matrix_response(db: &Connection) -> AppResult<Value> {
             .or_insert(loc.platform_id);
     }
 
-    let rows = skill_rows.into_iter().map(|(skill_id, name, source_key, description)| {
-        let locs = locs_by_skill.get(&skill_id).cloned().unwrap_or_default();
-        let mut cells = serde_json::Map::new();
-        for p in &platform_ids {
-            cells.insert(p.clone(), json!({ "state": "missing" }));
-        }
-        let canonical_loc = locs
-            .iter()
-            .find(|loc| loc.platform_id == canonical && !loc.is_disabled);
-        let canonical_hash = canonical_loc.and_then(|loc| loc.content_hash.clone());
-        let canonical_real_path = canonical_loc.map(|loc| loc.real_path.clone());
-        let has_canonical_source = canonical_loc.is_some();
-        for loc in locs {
-            let state = cell_state_for(
-                &loc,
-                &real_path_owner,
-                &canonical,
-                canonical_real_path.as_deref(),
-            );
-            let mut cell = json!({
-                "state": state,
-                "locationId": loc.id,
-                "installPath": loc.install_path,
-                "realPath": loc.real_path,
-                "contentHash": loc.content_hash,
-                "mtime": loc.mtime,
-                "drift": drift_for(&loc, state, &canonical, canonical_hash.as_deref(), canonical_real_path.as_deref(), has_canonical_source),
-            });
-            if (state == "symlink" || state == "symlink_other")
-                && real_path_owner.contains_key(cell["realPath"].as_str().unwrap_or_default())
-            {
-                cell["resolvesToPlatformId"] = json!(real_path_owner
-                    .get(cell["realPath"].as_str().unwrap_or_default())
-                    .cloned());
+    let rows = skill_rows
+        .into_iter()
+        .map(|(skill_id, name, source_key, description)| {
+            let locs = locs_by_skill.get(&skill_id).cloned().unwrap_or_default();
+            let mut cells = serde_json::Map::new();
+            for p in &platform_ids {
+                cells.insert(p.clone(), json!({ "state": "missing" }));
             }
-            cells.insert(loc.platform_id, cell);
-        }
-        let missing: Vec<String> = cells.iter().filter(|(_, c)| c.get("state").and_then(Value::as_str) == Some("missing")).map(|(k, _)| k.clone()).collect();
-        let has_drift = cells
-            .values()
-            .any(|cell| cell.get("drift").and_then(Value::as_str) == Some("stale"));
-        json!({
-            "skillId": skill_id,
-            "skillName": name,
-            "sourceKey": source_key,
-            "description": description,
-            "cells": cells,
-            "missingOn": missing,
-            "hasCanonicalSource": has_canonical_source,
-            "hasDrift": has_drift
+            let canonical_loc = select_canonical_location(&locs, &canonical);
+            let canonical_hash = canonical_loc.and_then(|loc| loc.content_hash.clone());
+            let canonical_real_path = canonical_loc.map(|loc| loc.real_path.clone());
+            let canonical_mtime = canonical_loc.and_then(|loc| loc.mtime);
+            let has_canonical_source = canonical_loc.is_some();
+            for p in &platform_ids {
+                let Some(loc) = select_platform_location(
+                    &locs,
+                    p,
+                    canonical_hash.as_deref(),
+                    canonical_real_path.as_deref(),
+                ) else {
+                    continue;
+                };
+                let state = cell_state_for(
+                    loc,
+                    &real_path_owner,
+                    &canonical,
+                    canonical_real_path.as_deref(),
+                );
+                let drift = drift_for(
+                    loc,
+                    state,
+                    &canonical,
+                    canonical_hash.as_deref(),
+                    canonical_real_path.as_deref(),
+                    has_canonical_source,
+                );
+                let (freshness, freshness_basis, mtime_delta_ms) = freshness_for(
+                    loc,
+                    state,
+                    drift,
+                    &canonical,
+                    canonical_hash.as_deref(),
+                    canonical_mtime,
+                    has_canonical_source,
+                );
+                let mut cell = json!({
+                    "state": state,
+                    "locationId": loc.id,
+                    "installPath": loc.install_path.clone(),
+                    "realPath": loc.real_path.clone(),
+                    "contentHash": loc.content_hash.clone(),
+                    "mtime": loc.mtime,
+                    "drift": drift,
+                    "freshness": freshness,
+                    "freshnessBasis": freshness_basis,
+                    "mtimeDeltaMs": mtime_delta_ms,
+                });
+                if (state == "symlink" || state == "symlink_other")
+                    && real_path_owner.contains_key(cell["realPath"].as_str().unwrap_or_default())
+                {
+                    cell["resolvesToPlatformId"] = json!(real_path_owner
+                        .get(cell["realPath"].as_str().unwrap_or_default())
+                        .cloned());
+                }
+                cells.insert(p.clone(), cell);
+            }
+            let missing: Vec<String> = cells
+                .iter()
+                .filter(|(_, c)| c.get("state").and_then(Value::as_str) == Some("missing"))
+                .map(|(k, _)| k.clone())
+                .collect();
+            let has_drift = cells
+                .values()
+                .any(|cell| cell.get("drift").and_then(Value::as_str) == Some("stale"));
+            json!({
+                "skillId": skill_id,
+                "skillName": name,
+                "sourceKey": source_key,
+                "description": description,
+                "cells": cells,
+                "missingOn": missing,
+                "hasCanonicalSource": has_canonical_source,
+                "hasDrift": has_drift
+            })
         })
-    }).collect::<Vec<_>>();
+        .collect::<Vec<_>>();
     Ok(json!({ "platforms": platform_ids, "canonicalPlatform": canonical, "rows": rows }))
+}
+
+fn select_canonical_location<'a>(locs: &'a [LocRow], canonical: &str) -> Option<&'a LocRow> {
+    locs.iter()
+        .filter(|loc| loc.platform_id == canonical && !loc.is_disabled)
+        .max_by_key(|loc| {
+            (
+                !loc.is_broken_link,
+                loc.mtime.unwrap_or(0),
+                !loc.is_symlink,
+                loc.id,
+            )
+        })
+}
+
+fn select_platform_location<'a>(
+    locs: &'a [LocRow],
+    platform_id: &str,
+    canonical_hash: Option<&str>,
+    canonical_real_path: Option<&str>,
+) -> Option<&'a LocRow> {
+    locs.iter()
+        .filter(|loc| loc.platform_id == platform_id)
+        .max_by_key(|loc| {
+            let same_real_path = canonical_real_path == Some(loc.real_path.as_str());
+            let same_hash = canonical_hash.is_some()
+                && loc.content_hash.as_deref().is_some()
+                && canonical_hash == loc.content_hash.as_deref();
+            (
+                !loc.is_disabled,
+                !loc.is_broken_link,
+                loc.mtime.unwrap_or(0),
+                same_real_path,
+                same_hash,
+                !loc.is_symlink,
+                loc.id,
+            )
+        })
 }
 
 #[tauri::command]
@@ -3775,10 +3847,37 @@ mod tests {
         is_disabled: bool,
         content_hash: Option<&str>,
     ) {
+        insert_coverage_location_with_mtime(
+            conn,
+            skill_id,
+            platform_id,
+            install_path,
+            real_path,
+            is_symlink,
+            is_broken_link,
+            is_disabled,
+            content_hash,
+            1,
+        );
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn insert_coverage_location_with_mtime(
+        conn: &Connection,
+        skill_id: &str,
+        platform_id: &str,
+        install_path: &str,
+        real_path: &str,
+        is_symlink: bool,
+        is_broken_link: bool,
+        is_disabled: bool,
+        content_hash: Option<&str>,
+        mtime: i64,
+    ) {
         conn.execute(
             "INSERT INTO skill_locations
              (skill_id, platform_id, install_path, real_path, is_symlink, is_broken_link, is_disabled, content_hash, mtime, last_seen_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 1, 1)",
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 1)",
             params![
                 skill_id,
                 platform_id,
@@ -3788,6 +3887,7 @@ mod tests {
                 is_broken_link as i64,
                 is_disabled as i64,
                 content_hash,
+                mtime,
             ],
         )
         .unwrap();
@@ -5046,6 +5146,126 @@ mod tests {
         assert_eq!(row["cells"]["claude"]["drift"].as_str(), Some("in_sync"));
         assert_eq!(row["cells"]["codex"]["drift"].as_str(), Some("in_sync"));
         assert_eq!(row["hasDrift"].as_bool(), Some(false));
+    }
+
+    #[test]
+    fn coverage_matrix_prefers_newer_duplicate_location_on_same_platform() {
+        let conn = coverage_conn();
+        insert_coverage_skill(&conn, "skill-dupe", "fixture-duplicate-location");
+        insert_coverage_location_with_mtime(
+            &conn,
+            "skill-dupe",
+            "shared",
+            "/tmp/shared/fixture-duplicate-location",
+            "/tmp/shared/fixture-duplicate-location",
+            false,
+            false,
+            false,
+            Some("current"),
+            200,
+        );
+        insert_coverage_location_with_mtime(
+            &conn,
+            "skill-dupe",
+            "claude",
+            "/tmp/claude/fixture-duplicate-location",
+            "/tmp/shared/fixture-duplicate-location",
+            true,
+            false,
+            false,
+            Some("current"),
+            200,
+        );
+        // Same platform, same skill name, but a second real directory that was
+        // scanned later. This mirrors Finder/iCloud "name 2" duplicates; the
+        // older copy must not overwrite the healthy current platform cell.
+        insert_coverage_location_with_mtime(
+            &conn,
+            "skill-dupe",
+            "claude",
+            "/tmp/claude/fixture-duplicate-location 2",
+            "/tmp/claude/fixture-duplicate-location 2",
+            false,
+            false,
+            false,
+            Some("old"),
+            100,
+        );
+
+        let matrix = coverage_matrix_response(&conn).unwrap();
+        let rows = matrix.get("rows").and_then(Value::as_array).unwrap();
+        let row = rows
+            .iter()
+            .find(|row| row.get("skillId").and_then(Value::as_str) == Some("skill-dupe"))
+            .unwrap();
+        let cell = &row["cells"]["claude"];
+        assert_eq!(
+            cell["installPath"].as_str(),
+            Some("/tmp/claude/fixture-duplicate-location")
+        );
+        assert_eq!(cell["contentHash"].as_str(), Some("current"));
+        assert_eq!(cell["drift"].as_str(), Some("in_sync"));
+        assert_eq!(row["hasDrift"].as_bool(), Some(false));
+    }
+
+    #[test]
+    fn coverage_matrix_reports_freshness_evidence_for_different_content() {
+        let conn = coverage_conn();
+        insert_coverage_skill(&conn, "skill-different", "fixture-different-content");
+        insert_coverage_location_with_mtime(
+            &conn,
+            "skill-different",
+            "shared",
+            "/tmp/shared/fixture-different-content",
+            "/tmp/shared/fixture-different-content",
+            false,
+            false,
+            false,
+            Some("canonical"),
+            100,
+        );
+        insert_coverage_location_with_mtime(
+            &conn,
+            "skill-different",
+            "claude",
+            "/tmp/claude/fixture-different-content",
+            "/tmp/claude/fixture-different-content",
+            false,
+            false,
+            false,
+            Some("newer"),
+            250,
+        );
+        insert_coverage_location_with_mtime(
+            &conn,
+            "skill-different",
+            "codex",
+            "/tmp/codex/fixture-different-content",
+            "/tmp/codex/fixture-different-content",
+            false,
+            false,
+            false,
+            Some("older"),
+            40,
+        );
+
+        let matrix = coverage_matrix_response(&conn).unwrap();
+        let rows = matrix.get("rows").and_then(Value::as_array).unwrap();
+        let row = rows
+            .iter()
+            .find(|row| row.get("skillId").and_then(Value::as_str) == Some("skill-different"))
+            .unwrap();
+        let claude_cell = &row["cells"]["claude"];
+        let codex_cell = &row["cells"]["codex"];
+
+        assert_eq!(claude_cell["drift"].as_str(), Some("stale"));
+        assert_eq!(claude_cell["freshness"].as_str(), Some("newer"));
+        assert_eq!(claude_cell["freshnessBasis"].as_str(), Some("mtime"));
+        assert_eq!(claude_cell["mtimeDeltaMs"].as_i64(), Some(150));
+        assert_eq!(codex_cell["drift"].as_str(), Some("stale"));
+        assert_eq!(codex_cell["freshness"].as_str(), Some("older"));
+        assert_eq!(codex_cell["freshnessBasis"].as_str(), Some("mtime"));
+        assert_eq!(codex_cell["mtimeDeltaMs"].as_i64(), Some(-60));
     }
 
     #[test]
@@ -13524,6 +13744,46 @@ fn drift_for(
         "stale"
     } else {
         "in_sync"
+    }
+}
+
+fn freshness_for(
+    loc: &LocRow,
+    state: &str,
+    drift: &str,
+    canonical: &str,
+    canonical_hash: Option<&str>,
+    canonical_mtime: Option<i64>,
+    has_canonical_source: bool,
+) -> (&'static str, &'static str, Option<i64>) {
+    let delta = match (loc.mtime, canonical_mtime) {
+        (Some(left), Some(right)) => Some(left - right),
+        _ => None,
+    };
+
+    if loc.platform_id == canonical {
+        ("same", "canonical", delta.or(Some(0)))
+    } else if !has_canonical_source {
+        ("unknown", "no_canonical", None)
+    } else if canonical_hash.is_some()
+        && loc.content_hash.as_deref().is_some()
+        && canonical_hash == loc.content_hash.as_deref()
+    {
+        ("same", "hash", delta)
+    } else if state == "symlink" && drift == "in_sync" {
+        ("same", "canonical", delta)
+    } else if drift != "stale" {
+        ("unknown", "unavailable", delta)
+    } else if let Some(delta) = delta {
+        if delta > 0 {
+            ("newer", "mtime", Some(delta))
+        } else if delta < 0 {
+            ("older", "mtime", Some(delta))
+        } else {
+            ("same_time", "mtime", Some(delta))
+        }
+    } else {
+        ("unknown", "unavailable", None)
     }
 }
 
