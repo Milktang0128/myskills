@@ -11,7 +11,7 @@
  * frontmatter + Markdown body, one skill per directory) are auto-detected
  * here. This is a curated set, not a discovery layer — we'd rather miss a
  * platform than wrongly suggest one. The supported entries (each has a
- * confirmed user-level SKILL.md directory as of 2026-06):
+ * confirmed user-level SKILL.md directory):
  *
  *   - shared     — the cross-tool user agents folder (`~/.agents/skills`),
  *                  recognized by Gemini CLI, OpenCode, Goose and others as a
@@ -24,6 +24,7 @@
  *   - gemini     — Google Gemini CLI            (`~/.gemini/skills`)
  *   - goose      — Goose by Block               (`~/.config/goose/skills`)
  *   - hermes     — Hermes Agent (Nous Research) (`~/.hermes/skills`)
+ *   - rovo       — Atlassian Rovo CLI          (`~/.rovo/skills`)
  *
  * Note on OpenCode: it DOES have its own native global dir
  * (`~/.config/opencode/skills`) in addition to reading `~/.claude` and
@@ -108,5 +109,11 @@ export const KNOWN_PLATFORMS: KnownPlatformCandidate[] = [
     label: 'Hermes',
     defaultDir: '~/.hermes/skills',
     description: 'Hermes Agent by Nous Research',
+  },
+  {
+    id: 'rovo',
+    label: 'Rovo CLI',
+    defaultDir: '~/.rovo/skills',
+    description: 'Atlassian Rovo CLI',
   },
 ];

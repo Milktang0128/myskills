@@ -14,6 +14,7 @@ const STYLE: Record<string, string> = {
   gemini: 'bg-blue-100 text-blue-900 dark:bg-blue-950 dark:text-blue-300',
   goose:  'bg-lime-100 text-lime-900 dark:bg-lime-950 dark:text-lime-300',
   hermes: 'bg-indigo-100 text-indigo-900 dark:bg-indigo-950 dark:text-indigo-300',
+  rovo: 'bg-sky-100 text-sky-900 dark:bg-sky-950 dark:text-sky-300',
 };
 
 // Short badge labels — rendered uppercase by the CSS `uppercase` utility.
@@ -29,6 +30,7 @@ const LABEL: Record<string, string> = {
   gemini: 'Gemini',
   goose: 'Goose',
   hermes: 'Hermes',
+  rovo: 'Rovo',
 };
 
 export function PlatformBadge({ platformId, className }: Props) {
