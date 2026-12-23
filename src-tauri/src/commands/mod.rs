@@ -441,7 +441,8 @@ pub fn platforms_known_candidates(payload: Option<Value>) -> AppResult<Value> {
         { "id": "opencode", "label": "OpenCode", "defaultDir": "~/.config/opencode/skills", "description": "OpenCode — its own global skills dir (also reads ~/.claude and ~/.agents)" },
         { "id": "gemini", "label": "Gemini CLI", "defaultDir": "~/.gemini/skills", "description": "Google's Gemini CLI (also recognizes the ~/.agents alias)" },
         { "id": "goose", "label": "Goose", "defaultDir": "~/.config/goose/skills", "description": "Goose by Block — open-source agent" },
-        { "id": "hermes", "label": "Hermes", "defaultDir": "~/.hermes/skills", "description": "Hermes Agent by Nous Research" }
+        { "id": "hermes", "label": "Hermes", "defaultDir": "~/.hermes/skills", "description": "Hermes Agent by Nous Research" },
+        { "id": "rovo", "label": "Rovo CLI", "defaultDir": "~/.rovo/skills", "description": "Atlassian Rovo CLI" }
     ]))
 }
 
@@ -3948,6 +3949,29 @@ mod tests {
             .build(tauri::test::mock_context(tauri::test::noop_assets()))
             .expect("mock app");
         (app, root)
+    }
+
+    #[test]
+    fn rovo_candidate_probes_only_the_user_skills_directory() {
+        let candidates = platforms_known_candidates(None).unwrap();
+        let rovo = candidates
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|candidate| candidate["id"] == "rovo")
+            .expect("Rovo CLI candidate");
+        let path = rovo["defaultDir"].as_str().unwrap();
+        assert_eq!(path, "~/.rovo/skills");
+
+        let (app, root) = create_skill_smoke_app();
+        let dir = root.join(path.strip_prefix("~/").unwrap());
+        let probe =
+            || platforms_probe(Some(json!({ "path": dir })), app.state::<AppState>()).unwrap();
+        assert_eq!(probe()["exists"], false);
+        write_skill(&dir, "example", "example");
+        let result = probe();
+        assert_eq!(result["skillCount"], 1);
+        assert_eq!(result["alreadyRegistered"], false);
     }
 
     fn configure_create_skill_mock_llm(state: State<'_, AppState>) {
